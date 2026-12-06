@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint with ruff
+        run: ruff check app tests
+
+      - name: Type-check with mypy
+        run: mypy app
+
+      - name: Run tests
+        env:
+          OPENAI_API_KEY: sk-test-key-not-real
+        run: pytest tests -v
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t researchpaper-ai:ci .
+
+      - name: Check that FAISS loads inside the image
+        run: docker run --rm researchpaper-ai:ci python -c "import faiss; print('faiss', faiss.__version__)"
+
+      - name: Start the container and call the health endpoint
+        run: |
+          docker run -d --name rpai -p 8000:8000 -e OPENAI_API_KEY=sk-test-key-not-real researchpaper-ai:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/api/health; then
+              echo
+              echo "Health check passed on attempt $attempt"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "The container did not answer /api/health in time"
+          exit 1
+
+      - name: Show container logs if something failed
+        if: failure()
+        run: docker logs rpai || true

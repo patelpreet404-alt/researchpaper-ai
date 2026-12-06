@@ -9,7 +9,7 @@ that are answered using only the content of your documents - with citations back
 ![Python](https://img.shields.io/badge/Python-3.12%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-teal)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
+[![CI](https://github.com/patelpreet404-alt/researchpaper-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/patelpreet404-alt/researchpaper-ai/actions/workflows/ci.yml)
 
 > New to Python, VS Code, or RAG entirely? See **[INSTRUCTION.md](INSTRUCTION.md)** for a complete
 > beginner's walkthrough that assumes zero prior experience.
@@ -224,6 +224,9 @@ pdf-chatgpt/
 │   └── sample_docs/ # Small sample PDF for first-run testing
 ├── logs/ # Rotating application logs (git-ignored)
 ├── tests/ # Pytest suite (unit + integration)
+├── .github/workflows/ci.yml # CI: ruff, mypy, pytest, Docker build + health check
+├── Dockerfile # Container image (Python 3.12 slim, non-root, health check)
+├── .dockerignore # Keeps secrets, uploads and caches out of the image
 ├── .env.example # Configuration template
 ├── .gitignore
 ├── requirements.txt # Production dependencies
@@ -362,22 +365,19 @@ mypy app
 
 ### Docker (recommended for production)
 
-This repository intentionally ships without a Dockerfile to keep it minimal, but PDF-ChatGPT
-containerizes cleanly. A typical `Dockerfile` would:
+The repository ships a `Dockerfile` (Python 3.12 slim image, runs as a non-root user, has a built-in
+health check). Build it and run it with named volumes, so uploads, the FAISS index and the SQLite
+database persist across container restarts:
 
-```dockerfile
-FROM python:3.12-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY app ./app
-COPY data/sample_docs ./data/sample_docs
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```bash
+docker build -t researchpaper-ai .
+docker run -p 8000:8000 -e OPENAI_API_KEY=sk-your-key \
+  -v rpai-data:/app/data -v rpai-logs:/app/logs researchpaper-ai
 ```
 
-Mount `data/` and `logs/` as volumes so uploads, the FAISS index, and the SQLite database persist
-across container restarts.
+Then open <http://localhost:8000>. The container checks itself through `GET /api/health`, and the
+GitHub Actions workflow builds the image and calls that endpoint on every push. For a real
+deployment, also set `CORS_ORIGINS` to your own domain instead of the default `*`.
 
 ### Platform-as-a-Service (Render, Railway, Fly.io, Azure App Service)
 
